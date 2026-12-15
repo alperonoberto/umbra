@@ -1,8 +1,13 @@
 # Umbra: La última vigilia
 
-RPG roguelite de fantasía oscura para un jugador. Desciende por una mazmorra infinita generada al azar, sube de nivel eligiendo bendiciones, consigue botín y llega más hondo que la vez anterior. La interfaz está hecha con Angular y Phaser dibuja el tablero isométrico.
+RPG roguelite de fantasía oscura para un jugador, en pixel art isométrico. Baja por una mazmorra generada al azar, combate por turnos, sube de nivel, consigue botín e intenta superar tu récord. Está hecho con Angular y Phaser y funciona en el navegador.
 
-## Ejecutar
+## Requisitos
+
+- [Node.js](https://nodejs.org/) 24 o posterior (incluye npm).
+- Un navegador actualizado.
+
+## Ejecutar en tu ordenador
 
 ```bash
 cd frontend
@@ -10,79 +15,54 @@ npm install
 npm start
 ```
 
-Abre `http://localhost:4200/`. Se recomienda Node.js 24 (el SDK de Firebase lo pide; Angular funciona desde la 20.19).
-
-**Versión publicada:** https://alperonoberto.github.io/umbra/
+Después abre en el navegador la dirección que aparece en la terminal.
 
 ## Cómo se juega
 
-- **Clic** en una casilla para caminar hasta ella; clic en un enemigo para atacarlo (o acercarte si está lejos).
-- **WASD / flechas**: un paso. Choca contra barriles, cofres, puertas o el mercader para usarlos.
-- **1** atacar · **2** habilidad de clase · **3** poción · **Espacio** esperar · **Tab** cambiar de objetivo · **E** descender.
-- Los enemigos actúan después de cada acción tuya. Esperar solo deja pasar el turno. Bajar la escalera cura un 20 % y recarga la energía.
-- Las casillas que parpadean recibirán un ataque en área en el turno siguiente: apártate.
+- Elige una clase, una vestimenta y un nombre, y pulsa **Comenzar**.
+- **Haz clic** en una casilla para caminar hasta ella, o en un enemigo para atacarlo.
+- Usa **WASD** o las **flechas** para moverte casilla a casilla. Choca contra puertas, cofres o barriles para usarlos.
+- **1** ataca, **2** usa la habilidad de clase, **3** bebe una poción, **Espacio** pasa el turno, **Tab** cambia de objetivo y **E** baja por la escalera.
+- Los enemigos actúan después de cada acción tuya.
+- Las casillas que parpadean recibirán un ataque en el turno siguiente: apártate.
+- Si mueres, la partida termina. Pulsa **?** dentro del juego para ver la ayuda.
 
-## Qué hay en el juego
+## Guardar la partida
 
-- **Mazmorra procedural**: cada piso tiene salas, pasillos, puertas, pilares, antorchas, barriles, cofres y una escalera. Los mapas crecen con la profundidad.
-- **Tres clases** con estilos distintos: el caballero aguanta y golpea de cerca, el mago ataca a distancia con explosiones en área y el bardo aturde, se cura y esquiva.
-- **12 enemigos que cambian con la profundidad**: cada uno aparece en una franja de pisos, así que los débiles desaparecen y llegan otros más peligrosos.
-  - Pisos 1–8: ratas veloces, murciélagos erráticos que esquivan, esqueletos, espectros a distancia y necrófagos.
-  - Desde el 4: arqueros esqueléticos que disparan y retroceden. Desde el 5: hinchados que se inflan y estallan en área (también al morir).
-  - Desde el 6: acólitos que curan a sus aliados. Desde el 8: caballeros caídos acorazados. Desde el 10: gárgolas de piedra.
-  - Desde el 12: nigromantes que levantan esqueletos. Desde el 14: sombras rapidísimas y difíciles de acertar.
-  - Cualquiera puede salir en versión **élite**, más fuerte y con mejor botín.
-- **Tres jefes que se van turnando cada 5 pisos**, cada uno con barra de vida propia, nombre y una segunda fase de furia al bajar del 50 %:
-  - **Guardián hueco** (piso 5): golpe sísmico alrededor de sí mismo, invoca esqueletos y, furioso, se mueve el doble.
-  - **Reina espectral** (piso 10): rayos a distancia, lamentos en cruz o en aspa y teletransporte. En furia invoca espectros.
-  - **Rey cadáver** (piso 15): lluvia de huesos sobre ti, ataques que le roban vida e invocaciones.
-  - A partir del piso 20 la rotación vuelve a empezar con versiones más fuertes (ascendido, eterno, primigenio).
-  - Los ataques en área se **anuncian un turno antes** con casillas que parpadean: siempre se pueden esquivar con un paso.
-- **Progresión**: al subir de nivel eliges 1 de 3 bendiciones entre 12 (robo de vida, críticos, espinas, último aliento…). El botín aleatorio tiene tres rarezas y tres ranuras: arma, armadura y amuleto.
-- **Recursos escasos**: el oro y las pociones escasean y esperar no cura, así que cada poción cuenta. El **mercader** (cada 3 pisos) vende pociones, curación, pergaminos y equipo raro a precios que hay que ganarse.
-- **Muerte permanente** con resumen de la partida, puntuación y récord personal.
-- **Música 8 bits** sintetizada en tiempo real: un tema de exploración que cambia de tono en cada región y un tema de combate contra jefes. Se puede silenciar aparte de los efectos.
-- **Sensación de juego**: movimiento animado, números de daño, críticos con sacudida de cámara y pausa de impacto, partículas, iluminación con antorchas, niebla de guerra con línea de visión y efectos de sonido.
+- La partida se guarda sola en el navegador. Puedes cerrar la pestaña y continuar más tarde en el mismo navegador.
+- Si el juego tiene activado el guardado en la nube, puedes iniciar sesión con Google para continuar en cualquier dispositivo. Es opcional: sin cuenta se puede jugar igual.
 
-## Guardado
+## Publicar tu propia copia
 
-- **Sin cuenta (invitado):** la partida, el récord y los ajustes se guardan en el `localStorage` del navegador.
-- **Con cuenta de Google (opcional):** además se guardan en Cloud Firestore y se puede continuar en cualquier dispositivo. La subida no ocurre en cada turno: se hace al cambiar de piso, subir de nivel o morir, al ocultar la pestaña y como mucho cada 30 segundos. Si al entrar hay una partida en este dispositivo y otra distinta en la nube, el juego pregunta cuál conservar.
-- **«Mantener la sesión iniciada»:** si se desmarca, la sesión de Google termina al cerrar la pestaña.
-- **`sessionStorage`** guarda solo datos de la pestaña: su identificador, si ya se mostró la ayuda y la pista para recuperar una sesión sin «recordarme».
-- **Varias pestañas:** si el mismo perfil se abre en dos pestañas, ambas lo avisan. Al elegir una, la otra queda en pausa y deja de guardar, para no sobrescribir la partida.
+El repositorio incluye un flujo de GitHub Actions que compila el juego y lo publica en GitHub Pages con cada push a la rama `main`.
 
-## Activar el inicio de sesión con Google
+1. Haz un fork o sube el código a un repositorio de GitHub.
+2. En el repositorio, ve a **Settings → Pages** y en **Source** elige **GitHub Actions**.
+3. Haz un push a `main`. Al terminar, el juego estará en `https://<tu-usuario>.github.io/<tu-repositorio>/`.
 
-El juego funciona sin esto; el botón «Guardar en la nube» solo aparece cuando hay configuración.
+Si prefieres otro alojamiento, compila con `npm run build` dentro de `frontend` y sube el contenido de `frontend/dist/frontend/browser`.
 
-1. En la [consola de Firebase](https://console.firebase.google.com/), crea un proyecto (plan gratuito Spark).
-2. **Authentication → Método de acceso:** activa **Google**.
-3. **Authentication → Configuración → Dominios autorizados:** añade `alperonoberto.github.io` (`localhost` ya viene incluido).
-4. **Firestore Database:** créala en modo producción y, en **Reglas**, pega el contenido de [`firestore.rules`](firestore.rules).
-5. **Configuración del proyecto → Tus apps → Web:** registra una app y copia el objeto `firebaseConfig` en `frontend/src/app/firebase-config.ts`, en lugar de `null`. Estos valores no son secretos: la seguridad la dan las reglas y los dominios autorizados.
+## Activar el inicio de sesión con Google (opcional)
 
-## Despliegue
+Sin este paso el juego funciona igual, guardando solo en el navegador. Para activar el guardado en la nube necesitas un proyecto gratuito de Firebase:
 
-Cada push a `main` compila el juego y lo publica en GitHub Pages con [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). Solo hace falta activarlo una vez: **Settings → Pages → Source: GitHub Actions**.
+1. Crea un proyecto en la [consola de Firebase](https://console.firebase.google.com/).
+2. En **Authentication → Método de acceso**, activa **Google**.
+3. En **Authentication → Configuración → Dominios autorizados**, añade el dominio donde publiques el juego.
+4. Crea una base de datos en **Firestore Database** y, en la pestaña **Reglas**, pega el contenido del archivo `firestore.rules`.
+5. En **Configuración del proyecto → Tus apps**, registra una app web y copia los valores de su configuración en `FIREBASE_CONFIG`, dentro de `frontend/src/app/firebase-config.ts`. Para desactivar la nube, pon `null` en su lugar.
 
-## Estructura
+Esos valores identifican el proyecto pero no son secretos: lo que protege los datos son las reglas de Firestore y la lista de dominios autorizados.
 
-| Archivo | Contenido |
+## Estructura del proyecto
+
+| Carpeta o archivo | Contenido |
 | --- | --- |
-| `src/app/game-rules.ts` | Reglas puras y deterministas (semilla guardada en el estado): generación de pisos, IA, combate, progresión, botín y tienda. |
-| `src/app/isometric-scene.ts` | Escena de Phaser: cámara, visibilidad, animación de los eventos de cada turno y efectos. |
-| `src/app/pixel-art.ts` | Gráficos generados en tiempo real: sprites con cambio de paleta, losetas isométricas, muros, puertas, escaleras y luces. |
-| `src/app/sprite-data.ts` | Sprites pixel art en cuadrículas de texto de 16 columnas, fáciles de editar a mano. |
-| `src/app/sound.ts` | Efectos de sonido y secuenciador de música chiptune con WebAudio (partituras incluidas). |
-| `src/app/game-storage.ts` | Guardado en `localStorage` por perfil, datos de pestaña en `sessionStorage`, migración de partidas antiguas y aviso de varias pestañas. |
-| `src/app/account.ts` | Cuenta de Google opcional: recuperar la sesión, subir la partida sin gastar cuota y decidir qué partida conservar. |
-| `src/app/cloud.ts` · `firebase-cloud.ts` | Interfaz de la nube e implementación con Firebase Authentication y Firestore (se descarga solo al usarla). |
-| `src/app/firebase-config.ts` | Configuración web de Firebase (`null` = sin nube). |
+| `frontend/src/app/` | Código del juego: reglas, escena, gráficos, sonido, guardado y cuenta. |
+| `frontend/src/app/firebase-config.ts` | Configuración de Firebase (`null` = sin guardado en la nube). |
+| `firestore.rules` | Reglas de seguridad para la base de datos de Firestore. |
+| `.github/workflows/deploy.yml` | Publicación automática en GitHub Pages. |
 
-## Compilar
+## Licencia
 
-```bash
-cd frontend
-npm run build
-```
+GPL-3.0. Consulta el archivo [LICENSE](LICENSE).
