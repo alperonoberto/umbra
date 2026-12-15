@@ -1,5 +1,7 @@
 import { UpperCasePipe } from '@angular/common';
-import { AfterViewInit, Component, computed, effect, ElementRef, HostListener, NgZone, OnDestroy, OnInit, signal, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, computed, effect, ElementRef, HostListener, inject, NgZone, OnDestroy, OnInit, signal, ViewChild } from '@angular/core';
+import { AccountService, chooseSave } from './account';
+import type { CloudSave } from './cloud';
 import type Phaser from 'phaser';
 import {
   attack,
@@ -40,7 +42,21 @@ import {
   waitTurn,
   xpToNext
 } from './game-rules';
-import { clearSavedGame, loadRecord, loadSavedGame, RunRecord, saveGame, saveRecord } from './game-storage';
+import {
+  clearSavedGame,
+  GUEST_PROFILE,
+  loadRecord,
+  loadSavedGame,
+  mergeRecords,
+  migrateLegacyStorage,
+  readSessionFlag,
+  RunRecord,
+  saveGame,
+  saveRecord,
+  StoredGame,
+  TabGuard,
+  writeSessionFlag
+} from './game-storage';
 import type { IsometricScene } from './isometric-scene';
 import { CLASS_SPRITE, OUTFIT_PALETTES, renderHero, renderSprite } from './pixel-art';
 import { sound } from './sound';
@@ -94,7 +110,17 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
   protected readonly busy = signal(false);
   protected readonly targetId = signal<number | null>(null);
   protected readonly banner = signal<{ title: string; subtitle: string; danger: boolean } | null>(null);
-  protected readonly record = signal<RunRecord>(loadRecord());
+  protected readonly account = inject(AccountService);
+  protected readonly record = signal<RunRecord>(loadRecord(GUEST_PROFILE));
+  protected readonly showSignIn = signal(false);
+  protected readonly showAccount = signal(false);
+  protected readonly rememberMe = signal(true);
+  protected readonly connecting = signal(false);
+  protected readonly saveConflict = signal<{ local: StoredGame; cloud: CloudSave } | null>(null);
+  protected readonly otherTab = signal(false);
+  protected readonly tabPaused = signal(false);
+  protected readonly toast = signal<string | null>(null);
+  protected readonly userInitial = computed(() => (this.account.user()?.name ?? '?').trim().charAt(0).toUpperCase());
   protected readonly newRecord = signal(false);
   protected readonly muted = signal(sound.muted);
   protected readonly musicOn = signal(sound.musicOn);
@@ -170,6 +196,9 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
   protected readonly merchantSprite = computed(() => this.shopOpen() ? this.spriteUrl('merchant', () => renderSprite('merchant', { scale: 4 })) : '');
 
   private game?: Phaser.Game;
+  private tabGuard?: TabGuard;
+  private lastSavedAt = 0;
+  private toastTimer?: ReturnType<typeof setTimeout>;
   private walkTarget: { x: number; y: number } | null = null;
   private bannerTimer?: ReturnType<typeof setTimeout>;
   private spriteCache = new Map<string, string>();
@@ -199,8 +228,26 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    const saved = loadSavedGame();
-    if (saved) this.gameState.set(saved);
+    migrateLegacyStorage();
+    this.tabGuard = new TabGuard(
+      () => this.account.profile(),
+      () => this.zone.run(() => this.otherTab.set(true)),
+      () => this.zone.run(() => this.pauseThisTab())
+    );
+    void this.startSession();
+  }
+
+  /** Carga la partida del perfil correcto: si había sesión de Google, primero la recupera. */
+  private async startSession(): Promise<void> {
+    if (this.account.hadSession()) this.connecting.set(true);
+    const user = await this.account.restore(() => this.zone.run(() => this.afterSignedOut('La sesión se ha cerrado en otra pestaña.')));
+    const profile = this.account.profile();
+    const local = loadSavedGame(profile);
+    this.record.set(loadRecord(profile));
+    if (local) this.applyLoaded(local.state, local.savedAt, false);
+    this.tabGuard?.announce();
+    if (user) await this.reconcileWithCloud(local);
+    this.connecting.set(false);
   }
 
   ngAfterViewInit(): void {
@@ -209,6 +256,8 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     clearTimeout(this.bannerTimer);
+    clearTimeout(this.toastTimer);
+    this.tabGuard?.close();
     this.game?.destroy(true);
   }
 
@@ -241,7 +290,7 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
     }
     const key = event.key.toLowerCase();
     const s = this.gameState();
-    if (!s) return;
+    if (!s || this.tabPaused() || this.saveConflict() || this.showSignIn() || this.showAccount()) return;
     if (s.status === 'defeat') {
       if (key === 'enter' || key === 'r') this.retrySameClass();
       return;
@@ -300,6 +349,11 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
     this.setState(state);
     this.scene()?.sync(state);
     this.showBanner('Profundidad 1', REGIONS[0], false);
+    // Los primeros viajes muestran la ayuda una vez por sesión del navegador.
+    if (this.record().runs < 3 && !readSessionFlag('umbra.help.seen')) {
+      writeSessionFlag('umbra.help.seen', '1');
+      setTimeout(() => this.showHelp.set(true), 2400);
+    }
   }
 
   protected retrySameClass(): void {
@@ -326,7 +380,7 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
     this.walkTarget = null;
     this.gameState.set(null);
     this.targetId.set(null);
-    clearSavedGame();
+    clearSavedGame(this.account.profile());
     this.scene()?.sync(undefined);
   }
 
@@ -334,6 +388,7 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
     this.unlockAudio();
     sound.setMusic(!this.musicOn());
     this.musicOn.set(sound.musicOn);
+    this.pushProfile();
   }
 
   protected enemyDescription(enemy: Enemy): string {
@@ -344,6 +399,162 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
     sound.setMuted(!this.muted());
     this.muted.set(sound.muted);
     sound.play('click');
+    this.pushProfile();
+  }
+
+  // ------------------------------------------------------------ cuenta y nube
+
+  protected openSignIn(): void {
+    this.account.preload();
+    this.account.error.set(null);
+    this.showSignIn.set(true);
+  }
+
+  protected async confirmSignIn(): Promise<void> {
+    const current = this.gameState();
+    const currentSave: StoredGame | null = current ? { savedAt: this.lastSavedAt || Date.now(), state: current } : null;
+    try {
+      await this.account.signIn(this.rememberMe());
+    } catch {
+      return; // el mensaje de error se muestra en el diálogo
+    }
+    this.showSignIn.set(false);
+    this.connecting.set(true);
+    const profile = this.account.profile();
+    // Si no se está jugando, se usa la copia de esta cuenta guardada en este navegador.
+    const local = currentSave ?? loadSavedGame(profile);
+    this.record.set(mergeRecords(this.record(), loadRecord(profile)));
+    saveRecord(this.record(), profile);
+    this.tabGuard?.announce();
+    await this.reconcileWithCloud(local);
+    this.connecting.set(false);
+    this.showToast(`Sesión iniciada como ${this.account.user()?.name}.`);
+  }
+
+  protected async signOut(): Promise<void> {
+    this.showAccount.set(false);
+    await this.account.signOut();
+    this.afterSignedOut('Sesión cerrada. Tu partida sigue guardada en este navegador.');
+  }
+
+  protected async syncNow(): Promise<void> {
+    const state = this.gameState();
+    if (state) this.account.queueSave({ savedAt: this.lastSavedAt || Date.now(), state }, true);
+    await this.account.flush();
+    this.pushProfile();
+  }
+
+  protected resolveConflict(choice: 'local' | 'cloud'): void {
+    const conflict = this.saveConflict();
+    if (!conflict) return;
+    this.saveConflict.set(null);
+    const chosen = choice === 'local' ? conflict.local : conflict.cloud;
+    this.applyLoaded(chosen.state, choice === 'local' ? Date.now() : chosen.savedAt, true);
+    this.showToast(choice === 'local' ? 'Has conservado la partida de este dispositivo.' : 'Has cargado la partida de la nube.');
+  }
+
+  protected takeOverTab(): void {
+    // Antes de seguir, recoge lo último que guardó la otra pestaña.
+    const latest = loadSavedGame(this.account.profile());
+    if (latest) this.applyLoaded(latest.state, latest.savedAt, false);
+    this.record.set(loadRecord(this.account.profile()));
+    this.tabPaused.set(false);
+    this.otherTab.set(false);
+    this.tabGuard?.takeOver();
+  }
+
+  protected describeSave(save: StoredGame | CloudSave): string {
+    const s = save.state;
+    const when = save.savedAt ? new Date(save.savedAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : 'fecha desconocida';
+    const status = s.status === 'defeat' ? 'caído' : `turno ${s.turn}`;
+    return `${s.player.name}, ${CLASS_INFO[s.player.class].name.toLowerCase()} de nivel ${s.player.level} · profundidad ${s.floor} · ${status} · ${when}`;
+  }
+
+  protected syncLabel(): string {
+    switch (this.account.syncState()) {
+      case 'saving': return 'Guardando en la nube…';
+      case 'pending': return 'Cambios pendientes de subir';
+      case 'error': return this.account.error() ?? 'Error al guardar en la nube';
+      case 'saved': {
+        const at = this.account.lastSyncedAt();
+        return at ? `Guardado en la nube a las ${new Date(at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}` : 'Conectado a la nube';
+      }
+      default: return 'Sin conexión a la nube';
+    }
+  }
+
+  @HostListener('document:visibilitychange')
+  protected onVisibility(): void {
+    if (document.visibilityState === 'hidden') void this.account.flush();
+  }
+
+  @HostListener('window:pagehide')
+  protected onPageHide(): void {
+    void this.account.flush();
+  }
+
+  private async reconcileWithCloud(local: StoredGame | null): Promise<void> {
+    let cloud: CloudSave | null = null;
+    try {
+      const [save, profile] = await Promise.all([this.account.loadSave(), this.account.loadProfile()]);
+      cloud = save;
+      const merged = mergeRecords(this.record(), profile.record);
+      this.record.set(merged);
+      saveRecord(merged, this.account.profile());
+      if (profile.settings) {
+        sound.setMusic(profile.settings.music);
+        sound.setMuted(!profile.settings.sfx);
+        this.musicOn.set(sound.musicOn);
+        this.muted.set(sound.muted);
+      }
+      this.pushProfile();
+    } catch {
+      // Sin nube de momento: se sigue en local y se reintentará al guardar.
+      if (local) this.applyLoaded(local.state, local.savedAt, false);
+      return;
+    }
+    const choice = chooseSave(local, cloud);
+    if (choice === 'cloud') this.applyLoaded(cloud!.state, cloud!.savedAt, false);
+    else if (choice === 'local') this.applyLoaded(local!.state, local!.savedAt, true);
+    else if (choice === 'ask') this.saveConflict.set({ local: local!, cloud: cloud! });
+  }
+
+  /** Muestra una partida cargada, la guarda en el perfil actual y, si se pide, la sube. */
+  private applyLoaded(state: GameState, savedAt: number, upload: boolean): void {
+    this.walkTarget = null;
+    this.targetId.set(null);
+    this.gameState.set(state);
+    const stored = saveGame(state, this.account.profile(), savedAt);
+    this.lastSavedAt = stored.savedAt;
+    if (upload) this.account.queueSave(stored, true);
+    this.scene()?.sync(state);
+  }
+
+  private afterSignedOut(message: string): void {
+    this.showAccount.set(false);
+    this.saveConflict.set(null);
+    this.record.set(loadRecord(GUEST_PROFILE));
+    const state = this.gameState();
+    if (state) this.lastSavedAt = saveGame(state, GUEST_PROFILE).savedAt;
+    this.tabGuard?.announce();
+    this.showToast(message);
+  }
+
+  private pushProfile(): void {
+    if (!this.account.user()) return;
+    void this.account.saveProfile(this.record(), { music: this.musicOn(), sfx: !this.muted() });
+  }
+
+  private pauseThisTab(): void {
+    void this.account.flush();
+    this.walkTarget = null;
+    this.tabPaused.set(true);
+  }
+
+  private showToast(message: string): void {
+    clearTimeout(this.toastTimer);
+    this.toast.set(message);
+    this.toastTimer = setTimeout(() => this.toast.set(null), 4000);
   }
 
   protected doAttack(): void { this.walkTarget = null; void this.runTurn((s) => attack(s, this.targetId())); }
@@ -435,7 +646,7 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
 
   private clickCell(x: number, y: number): void {
     const s = this.gameState();
-    if (!s || this.busy()) return;
+    if (!s || this.busy() || this.tabPaused() || this.saveConflict()) return;
     const enemy = s.enemies.find((e) => e.position.x === x && e.position.y === y && isVisible(s, e.position));
     if (enemy) this.selectTarget(enemy);
     const distance = manhattan(s.player.position, { x, y });
@@ -446,7 +657,7 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
   /** Ejecuta un turno: calcula el resultado, lo anima y guarda. */
   private async runTurn(action: (state: GameState) => TurnResult): Promise<void> {
     const current = this.gameState();
-    if (!current || this.busy() || current.status !== 'active') return;
+    if (!current || this.busy() || current.status !== 'active' || this.tabPaused()) return;
     const result = action(current);
     const next = result.state;
     if (!result.tookTurn) {
@@ -528,7 +739,8 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
     };
     this.newRecord.set(score > previous.bestScore);
     this.record.set(updated);
-    saveRecord(updated);
+    saveRecord(updated, this.account.profile());
+    this.pushProfile();
   }
 
   private showBanner(title: string, subtitle: string, danger: boolean): void {
@@ -539,7 +751,12 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
 
   private setState(state: GameState): void {
     this.gameState.set(state);
-    saveGame(state);
+    // Una pestaña en pausa no guarda: así no pisa la partida de la pestaña activa.
+    if (!this.tabPaused()) {
+      const stored = saveGame(state, this.account.profile());
+      this.lastSavedAt = stored.savedAt;
+      this.account.queueSave(stored);
+    }
     const scene = this.scene();
     if (scene && !scene.isBusy()) scene.sync(state);
   }

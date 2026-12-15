@@ -10,7 +10,9 @@ npm install
 npm start
 ```
 
-Abre `http://localhost:4200/`. Se requiere Node.js 20.19 o posterior.
+Abre `http://localhost:4200/`. Se recomienda Node.js 24 (el SDK de Firebase lo pide; Angular funciona desde la 20.19).
+
+**Versión publicada:** https://alperonoberto.github.io/umbra/
 
 ## Cómo se juega
 
@@ -42,6 +44,28 @@ Abre `http://localhost:4200/`. Se requiere Node.js 20.19 o posterior.
 - **Música 8 bits** sintetizada en tiempo real: un tema de exploración que cambia de tono en cada región y un tema de combate contra jefes. Se puede silenciar aparte de los efectos.
 - **Sensación de juego**: movimiento animado, números de daño, críticos con sacudida de cámara y pausa de impacto, partículas, iluminación con antorchas, niebla de guerra con línea de visión y efectos de sonido.
 
+## Guardado
+
+- **Sin cuenta (invitado):** la partida, el récord y los ajustes se guardan en el `localStorage` del navegador.
+- **Con cuenta de Google (opcional):** además se guardan en Cloud Firestore y se puede continuar en cualquier dispositivo. La subida no ocurre en cada turno: se hace al cambiar de piso, subir de nivel o morir, al ocultar la pestaña y como mucho cada 30 segundos. Si al entrar hay una partida en este dispositivo y otra distinta en la nube, el juego pregunta cuál conservar.
+- **«Mantener la sesión iniciada»:** si se desmarca, la sesión de Google termina al cerrar la pestaña.
+- **`sessionStorage`** guarda solo datos de la pestaña: su identificador, si ya se mostró la ayuda y la pista para recuperar una sesión sin «recordarme».
+- **Varias pestañas:** si el mismo perfil se abre en dos pestañas, ambas lo avisan. Al elegir una, la otra queda en pausa y deja de guardar, para no sobrescribir la partida.
+
+## Activar el inicio de sesión con Google
+
+El juego funciona sin esto; el botón «Guardar en la nube» solo aparece cuando hay configuración.
+
+1. En la [consola de Firebase](https://console.firebase.google.com/), crea un proyecto (plan gratuito Spark).
+2. **Authentication → Método de acceso:** activa **Google**.
+3. **Authentication → Configuración → Dominios autorizados:** añade `alperonoberto.github.io` (`localhost` ya viene incluido).
+4. **Firestore Database:** créala en modo producción y, en **Reglas**, pega el contenido de [`firestore.rules`](firestore.rules).
+5. **Configuración del proyecto → Tus apps → Web:** registra una app y copia el objeto `firebaseConfig` en `frontend/src/app/firebase-config.ts`, en lugar de `null`. Estos valores no son secretos: la seguridad la dan las reglas y los dominios autorizados.
+
+## Despliegue
+
+Cada push a `main` compila el juego y lo publica en GitHub Pages con [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). Solo hace falta activarlo una vez: **Settings → Pages → Source: GitHub Actions**.
+
 ## Estructura
 
 | Archivo | Contenido |
@@ -51,7 +75,10 @@ Abre `http://localhost:4200/`. Se requiere Node.js 20.19 o posterior.
 | `src/app/pixel-art.ts` | Gráficos generados en tiempo real: sprites con cambio de paleta, losetas isométricas, muros, puertas, escaleras y luces. |
 | `src/app/sprite-data.ts` | Sprites pixel art en cuadrículas de texto de 16 columnas, fáciles de editar a mano. |
 | `src/app/sound.ts` | Efectos de sonido y secuenciador de música chiptune con WebAudio (partituras incluidas). |
-| `src/app/game-storage.ts` | Guardado automático de la partida y del récord en el almacenamiento local. |
+| `src/app/game-storage.ts` | Guardado en `localStorage` por perfil, datos de pestaña en `sessionStorage`, migración de partidas antiguas y aviso de varias pestañas. |
+| `src/app/account.ts` | Cuenta de Google opcional: recuperar la sesión, subir la partida sin gastar cuota y decidir qué partida conservar. |
+| `src/app/cloud.ts` · `firebase-cloud.ts` | Interfaz de la nube e implementación con Firebase Authentication y Firestore (se descarga solo al usarla). |
+| `src/app/firebase-config.ts` | Configuración web de Firebase (`null` = sin nube). |
 
 ## Compilar
 

@@ -1,0 +1,58 @@
+rules_version = '2';
+
+// Reglas de seguridad de Umbra.
+// Cada jugador solo puede leer y escribir sus propios documentos, y lo que guarda tiene
+// una forma y un tamaño acotados. Publícalas en Consola de Firebase → Firestore → Reglas.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function validRecord(r) {
+      return r is map
+        && r.keys().hasOnly(['bestFloor', 'bestScore', 'runs', 'totalKills'])
+        && r.bestFloor is int && r.bestFloor >= 0 && r.bestFloor < 10000
+        && r.bestScore is int && r.bestScore >= 0
+        && r.runs is int && r.runs >= 0
+        && r.totalKills is int && r.totalKills >= 0;
+    }
+
+    // users/{uid}: récord y ajustes de sonido.
+    match /users/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['displayName', 'record', 'settings', 'updatedAt'])
+        && request.resource.data.displayName is string && request.resource.data.displayName.size() <= 80
+        && validRecord(request.resource.data.record)
+        && request.resource.data.settings is map
+        && request.resource.data.settings.keys().hasOnly(['music', 'sfx'])
+        && request.resource.data.updatedAt == request.time;
+
+      // users/{uid}/saves/current: la partida en curso, serializada como texto.
+      match /saves/{slot} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && slot == 'current'
+          && request.resource.data.keys().hasOnly(['state', 'version', 'savedAt', 'floor', 'level', 'turn', 'status', 'playerClass', 'heroName', 'updatedAt'])
+          && request.resource.data.state is string
+          && request.resource.data.state.size() < 300000
+          && request.resource.data.version == 2
+          && request.resource.data.savedAt is int
+          && request.resource.data.floor is int
+          && request.resource.data.level is int
+          && request.resource.data.turn is int
+          && request.resource.data.status in ['active', 'defeat']
+          && request.resource.data.playerClass in ['caballero', 'mago', 'bardo']
+          && request.resource.data.heroName is string && request.resource.data.heroName.size() <= 40
+          && request.resource.data.updatedAt == request.time;
+      }
+    }
+
+    // Todo lo demás está cerrado.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

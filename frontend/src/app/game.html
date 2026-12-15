@@ -6,6 +6,15 @@
     </a>
     <div class="chapter"><span class="status-light"></span> CAPÍTULO {{ regionIndex() }} <span class="chapter-rule"></span> {{ region() | uppercase }}</div>
     <div class="topbar-actions">
+      @if (account.configured) {
+        @if (account.user(); as user) {
+          <button class="account-chip" type="button" [attr.data-sync]="account.syncState()" [title]="syncLabel()" (click)="showAccount.set(true)">
+            <span class="account-avatar">{{ userInitial() }}</span><span class="account-name">{{ user.name }}</span><i class="sync-dot"></i>
+          </button>
+        } @else {
+          <button class="cloud-button" type="button" [disabled]="connecting()" (click)="openSignIn()">{{ connecting() ? 'Conectando…' : '☁ Guardar en la nube' }}</button>
+        }
+      }
       <span class="record-chip" title="Tu mejor partida">RÉCORD <b>PROF. {{ record().bestFloor }}</b> · {{ record().bestScore }} PTS</span>
       <button class="icon-button" type="button" [class.off]="!musicOn()" [title]="musicOn() ? 'Silenciar música' : 'Activar música'" [attr.aria-label]="musicOn() ? 'Silenciar música' : 'Activar música'" (click)="toggleMusic()">♫</button>
       <button class="icon-button" type="button" [title]="muted() ? 'Activar sonido' : 'Silenciar'" [attr.aria-label]="muted() ? 'Activar sonido' : 'Silenciar'" [class.off]="muted()" (click)="toggleMute()">♪</button>
@@ -206,6 +215,72 @@
     </div>
   }
 
+  @if (showSignIn()) {
+    <div class="modal-overlay top-layer" (click)="account.working() || showSignIn.set(false)">
+      <section class="modal-panel signin-panel" role="dialog" aria-labelledby="signin-title" (click)="$event.stopPropagation()">
+        <div class="eyebrow">GUARDADO EN LA NUBE</div>
+        <h2 id="signin-title">Lleva tu vigilia contigo</h2>
+        <p class="creation-copy">Entra con tu cuenta de Google para guardar la partida y el récord en la nube y continuar en cualquier dispositivo. Sin cuenta puedes seguir jugando: todo se guarda en este navegador.</p>
+        <label class="remember-row"><input type="checkbox" [checked]="rememberMe()" (change)="rememberMe.set($any($event.target).checked)"> Mantener la sesión iniciada en este navegador</label>
+        <p class="remember-hint">{{ rememberMe() ? 'Seguirás conectado aunque cierres el navegador.' : 'La sesión terminará al cerrar esta pestaña (útil en ordenadores compartidos).' }}</p>
+        <button class="google-button" type="button" [disabled]="account.working()" (click)="confirmSignIn()">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.8-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>
+          <span>{{ account.working() ? 'Abriendo Google…' : 'Continuar con Google' }}</span>
+        </button>
+        @if (account.error(); as error) { <p class="cloud-error" role="alert">{{ error }}</p> }
+        <button class="loot-discard" type="button" [disabled]="account.working()" (click)="showSignIn.set(false)">SEGUIR COMO INVITADO</button>
+      </section>
+    </div>
+  }
+
+  @if (showAccount() && account.user(); as user) {
+    <div class="modal-overlay top-layer" (click)="showAccount.set(false)">
+      <section class="modal-panel signin-panel" role="dialog" aria-labelledby="account-title" (click)="$event.stopPropagation()">
+        <div class="account-avatar big">{{ userInitial() }}</div>
+        <div class="eyebrow">TU CUENTA</div>
+        <h2 id="account-title">{{ user.name }}</h2>
+        <p class="creation-copy">{{ user.email }}</p>
+        <p class="sync-line" [attr.data-sync]="account.syncState()"><i class="sync-dot"></i> {{ syncLabel() }}</p>
+        <p class="remember-hint">Récord en la nube: profundidad {{ record().bestFloor }} · {{ record().bestScore }} pts · {{ record().runs }} partidas</p>
+        <button class="loot-equip" type="button" [disabled]="account.syncState() === 'saving'" (click)="syncNow()">GUARDAR AHORA <span>☁</span></button>
+        <button class="loot-discard" type="button" [disabled]="account.working()" (click)="signOut()">CERRAR SESIÓN</button>
+      </section>
+    </div>
+  }
+
+  @if (saveConflict(); as conflict) {
+    <div class="modal-overlay top-layer">
+      <section class="modal-panel conflict-panel" role="dialog" aria-labelledby="conflict-title">
+        <div class="eyebrow">DOS PARTIDAS</div>
+        <h2 id="conflict-title">¿Con cuál sigues?</h2>
+        <p class="creation-copy">Tienes una partida en este dispositivo y otra distinta en la nube. La que no elijas se sustituirá.</p>
+        <div class="conflict-options">
+          <button type="button" class="conflict-option" (click)="resolveConflict('local')"><span>ESTE DISPOSITIVO</span><b>{{ describeSave(conflict.local) }}</b></button>
+          <button type="button" class="conflict-option" (click)="resolveConflict('cloud')"><span>☁ NUBE</span><b>{{ describeSave(conflict.cloud) }}</b></button>
+        </div>
+      </section>
+    </div>
+  }
+
+  @if (tabPaused()) {
+    <div class="modal-overlay top-layer">
+      <section class="modal-panel signin-panel" role="dialog" aria-labelledby="paused-title">
+        <div class="eyebrow">PARTIDA EN PAUSA</div>
+        <h2 id="paused-title">Estás jugando en otra pestaña</h2>
+        <p class="creation-copy">Para que una pestaña no sobrescriba la partida de la otra, esta se ha detenido y no guarda nada.</p>
+        <button class="loot-equip" type="button" (click)="takeOverTab()">JUGAR EN ESTA PESTAÑA <span>→</span></button>
+      </section>
+    </div>
+  } @else if (otherTab()) {
+    <div class="tab-warning" role="status">
+      <span>Umbra también está abierto en otra pestaña con este perfil.</span>
+      <button type="button" (click)="takeOverTab()">Jugar solo aquí</button>
+      <button type="button" class="ghost" (click)="otherTab.set(false)" aria-label="Cerrar aviso">×</button>
+    </div>
+  }
+
+  @if (toast(); as message) { <div class="toast" role="status">{{ message }}</div> }
+
   @if (!player()) {
     <div class="creation-overlay">
       <section class="creation-panel" aria-labelledby="creation-title">
@@ -243,6 +318,9 @@
         <label class="name-label" for="hero-name">NOMBRE DEL VIAJERO</label>
         <input id="hero-name" class="name-input" maxlength="18" [value]="heroName()" (input)="updateName($event)" autocomplete="off">
         <button class="begin-button" type="button" (click)="beginJourney()"><span>COMENZAR LA VIGILIA</span><b>→</b></button>
+        @if (account.configured && !account.user()) {
+          <button class="creation-cloud" type="button" (click)="openSignIn()">¿Tienes una partida en otro dispositivo? <b>Entra con Google</b></button>
+        }
         <div class="creation-footer"><span>RÉCORD: PROFUNDIDAD {{ record().bestFloor }}</span><span>{{ record().runs }} PARTIDAS</span></div>
       </section>
     </div>
