@@ -96,6 +96,22 @@ function compile(track: Track, transpose: number): CompiledTrack {
   return { stepSeconds: 60 / track.bpm / 4, length: bars * 16, lead, bass, arp, drums: track.drums.split(/\s+/) };
 }
 
+/** WAV de 0,1 s en silencio (8 kHz, 8 bits) para el truco del canal multimedia en iOS. */
+const SILENT_WAV = (() => {
+  const samples = 800;
+  const bytes = new Uint8Array(44 + samples);
+  const view = new DataView(bytes.buffer);
+  const text = (offset: number, value: string) => { for (let i = 0; i < value.length; i++) bytes[offset + i] = value.charCodeAt(i); };
+  text(0, 'RIFF'); view.setUint32(4, 36 + samples, true); text(8, 'WAVE');
+  text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, 8000, true); view.setUint32(28, 8000, true); view.setUint16(32, 1, true); view.setUint16(34, 8, true);
+  text(36, 'data'); view.setUint32(40, samples, true);
+  bytes.fill(128, 44);
+  let binary = '';
+  bytes.forEach((b) => { binary += String.fromCharCode(b); });
+  return 'data:audio/wav;base64,' + btoa(binary);
+})();
+
 class SoundEngine {
   private ctx?: AudioContext;
   private sfxGain?: GainNode;
@@ -142,12 +158,66 @@ class SoundEngine {
         const data = this.noiseBuffer.getChannelData(0);
         for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
       }
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      // iOS deja el contexto en «suspended» o «interrupted» (llamadas, cambiar de app…).
+      if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => undefined);
       return this.ctx;
     } catch {
       return undefined;
     }
   }
+
+  /** true cuando el navegador ya permite que suene el audio. */
+  get ready(): boolean {
+    return this.ctx?.state === 'running';
+  }
+
+  /**
+   * Desbloquea el audio. Debe llamarse dentro de un gesto del usuario que el navegador
+   * acepte para el sonido: en iOS solo valen touchend, click y keydown (pointerdown no).
+   * Se puede llamar en cada gesto: no hace nada si el audio ya está funcionando.
+   */
+  unlock(): void {
+    this.useMediaChannel();
+    const ctx = this.context();
+    if (!ctx) return;
+    try {
+      // Un sonido vacío dentro del gesto es lo que termina de activar el contexto en WebKit.
+      const source = ctx.createBufferSource();
+      source.buffer = ctx.createBuffer(1, 1, 22050);
+      source.connect(ctx.destination);
+      source.start(0);
+    } catch { /* sin audio */ }
+  }
+
+  private mediaChannelReady = false;
+
+  /**
+   * En iPhone, Web Audio sigue el interruptor de silencio como si fuera un tono de aviso.
+   * Pidiendo la sesión de audio de reproducción (o, en iOS antiguos, reproduciendo un
+   * <audio> silencioso en bucle) el juego suena como un vídeo o una canción.
+   */
+  private useMediaChannel(): void {
+    if (this.mediaChannelReady) return;
+    try {
+      const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+      if (session) {
+        session.type = 'playback';
+        this.mediaChannelReady = true;
+        return;
+      }
+      if (!/iPad|iPhone|iPod/.test(navigator.userAgent) && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+        this.mediaChannelReady = true;
+        return;
+      }
+      const el = document.createElement('audio');
+      el.setAttribute('x-webkit-airplay', 'deny');
+      el.preload = 'auto';
+      el.loop = true;
+      el.src = SILENT_WAV;
+      void el.play().then(() => { this.mediaChannelReady = true; }).catch(() => undefined);
+    } catch { /* sin audio */ }
+  }
+
 
   private tone(freq: number, duration: number, type: OscillatorType, volume: number, delay = 0, slideTo?: number, out = this.sfxGain, at?: number): void {
     const ctx = this.ctx;

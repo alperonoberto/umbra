@@ -231,16 +231,29 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
-  /** Los navegadores solo dejan sonar audio tras una interacción del usuario. */
-  @HostListener('window:pointerdown')
+  /**
+   * Los navegadores solo dejan sonar audio tras una interacción del usuario. En iOS solo
+   * cuentan touchend, click y keydown, y el audio puede volver a pararse al cambiar de app,
+   * así que se reintenta en cada gesto hasta que suena.
+   */
+  @HostListener('window:touchend')
+  @HostListener('window:click')
+  @HostListener('window:keydown')
   protected unlockAudio(): void {
-    if (this.audioUnlocked) return;
+    if (this.audioUnlocked && sound.ready) return;
+    sound.unlock();
     this.audioUnlocked = true;
     const wanted = this.desiredMusic();
     if (wanted && this.musicOn()) {
       const [track, transpose] = wanted.split(':');
       sound.playMusic(track as 'explore' | 'boss', Number(transpose));
     }
+  }
+
+  /** Al volver a la pestaña, iOS deja el audio «interrumpido»: se intenta reanudar. */
+  @HostListener('document:visibilitychange')
+  protected resumeAudio(): void {
+    if (document.visibilityState === 'visible' && this.audioUnlocked) sound.unlock();
   }
 
   ngOnInit(): void {
@@ -283,6 +296,8 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
     const size = this.viewSize();
     this.game = new Phaser.Game({
       type: Phaser.CANVAS,
+      // El sonido lo gestiona sound.ts; un segundo contexto de audio de Phaser da problemas en iOS.
+      audio: { noAudio: true },
       parent: this.gameViewport.nativeElement,
       width: size.w,
       height: size.h,
