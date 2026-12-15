@@ -37,11 +37,20 @@ function toUser(user: User): CloudUser {
 }
 
 function wrap(error: unknown): CloudError {
-  const code = (error as { code?: string })?.code ?? 'unknown';
-  if (AUTH_ERRORS[code]) return new CloudError(AUTH_ERRORS[code], code);
-  if (code === 'permission-denied') return new CloudError('Firestore ha rechazado la operación. Revisa las reglas de seguridad.', code);
-  if (code === 'unavailable') return new CloudError('Sin conexión con la nube. Se reintentará más tarde.', code);
-  return new CloudError('No se ha podido conectar con la nube.', code);
+  const code = String((error as { code?: string })?.code ?? 'desconocido').replace(/^firestore\//, '');
+  // Se registra el error completo para poder diagnosticarlo desde la consola del navegador.
+  console.error('[Umbra] Error de la nube:', code, error);
+  const known: Record<string, string> = {
+    ...AUTH_ERRORS,
+    'permission-denied': 'Firestore ha rechazado la operación: revisa que las reglas de firestore.rules estén publicadas.',
+    'unauthenticated': 'La sesión de Google ha caducado. Cierra sesión y vuelve a entrar.',
+    'unavailable': 'Sin conexión con la nube. Se reintentará más tarde.',
+    'not-found': 'La base de datos de Firestore no existe en este proyecto.',
+    'failed-precondition': 'Firestore no está listo en este proyecto (revisa que la base de datos esté creada).',
+    'resource-exhausted': 'Se ha agotado la cuota gratuita de hoy. Se reintentará más tarde.',
+    'invalid-argument': 'Firestore no acepta los datos de la partida.'
+  };
+  return new CloudError(`${known[code] ?? 'No se ha podido conectar con la nube.'} (código: ${code})`, code);
 }
 
 export function createFirebaseBackend(config: FirebaseWebConfig): CloudBackend {
