@@ -4,6 +4,9 @@
 
 RPG roguelite de fantasía oscura para un jugador, en pixel art isométrico. Baja por una mazmorra generada al azar, combate por turnos, sube de nivel, consigue botín e intenta superar tu récord. Está hecho con Angular y Phaser y funciona en el navegador.
 
+## Prueba el juego
+![Enlace al juego](https://alperonoberto.github.io/umbra)
+
 ## Requisitos
 
 - [Node.js](https://nodejs.org/) 24 o posterior (incluye npm).
