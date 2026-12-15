@@ -22,3 +22,10 @@ export const FIREBASE_CONFIG: FirebaseWebConfig | null = {
   messagingSenderId: '966769677983',
   appId: '1:966769677983:web:c5b396dd105038a78af4aa'
 };
+
+// Identificador del cliente web de OAuth de Google para el botón oficial de inicio de sesión.
+// Lo crea Firebase al activar el proveedor Google: Authentication → Método de acceso → Google →
+// «Configuración del SDK web» → «ID de cliente web». Su lista de «Orígenes autorizados de
+// JavaScript» (Google Cloud → APIs y servicios → Credenciales) debe incluir el dominio del juego.
+// Si es `null`, se usa la ventana emergente de Firebase (no funciona en iPhone).
+export const GOOGLE_CLIENT_ID: string | null = '966769677983-dcgc2bm8hkhm8fpjbrlc3k3pisq0n7tk.apps.googleusercontent.com';

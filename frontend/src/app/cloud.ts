@@ -29,7 +29,10 @@ export interface CloudProfile {
 export interface CloudBackend {
   /** Avisa del usuario actual al arrancar y en cada cambio de sesión. Devuelve la función para dejar de escuchar. */
   onUser(callback: (user: CloudUser | null) => void): () => void;
+  /** Ventana emergente de Firebase (alternativa si el botón oficial de Google no carga). */
   signIn(remember: boolean): Promise<CloudUser>;
+  /** Inicia sesión en Firebase con el token que devuelve el botón oficial de Google. */
+  signInWithGoogleToken(idToken: string, remember: boolean): Promise<CloudUser>;
   signOut(): Promise<void>;
   loadSave(uid: string): Promise<CloudSave | null>;
   writeSave(uid: string, save: CloudSave): Promise<void>;

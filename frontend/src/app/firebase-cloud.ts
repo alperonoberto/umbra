@@ -8,6 +8,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   setPersistence,
+  signInWithCredential,
   signInWithPopup,
   signOut,
   User
@@ -73,6 +74,16 @@ export function createFirebaseBackend(config: FirebaseWebConfig): CloudBackend {
         const result = await signInWithPopup(auth, provider);
         // «Recordarme» guarda la sesión de forma permanente; si no, termina al cerrar la pestaña.
         // Cambiar la persistencia después traslada la sesión ya iniciada al nuevo almacenamiento.
+        await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
+        return toUser(result.user);
+      } catch (error) {
+        throw wrap(error);
+      }
+    },
+
+    async signInWithGoogleToken(idToken, remember) {
+      try {
+        const result = await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
         await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
         return toUser(result.user);
       } catch (error) {

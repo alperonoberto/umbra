@@ -2,6 +2,8 @@ import { UpperCasePipe } from '@angular/common';
 import { AfterViewInit, Component, computed, effect, ElementRef, HostListener, inject, NgZone, OnDestroy, OnInit, signal, ViewChild } from '@angular/core';
 import { AccountService, chooseSave } from './account';
 import type { CloudSave } from './cloud';
+import { GOOGLE_CLIENT_ID } from './firebase-config';
+import { renderGoogleButton } from './google-identity';
 import type Phaser from 'phaser';
 import {
   attack,
@@ -130,6 +132,8 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
   protected readonly toast = signal<string | null>(null);
   /** Interfaz táctil: pantallas estrechas o táctiles de tamaño móvil/tableta. */
   protected readonly mobile = signal(isMobileViewport());
+  /** Estado del botón oficial de Google: si no carga, se ofrece la ventana emergente de Firebase. */
+  protected readonly gisState = signal<'off' | 'loading' | 'ready' | 'failed'>(GOOGLE_CLIENT_ID ? 'loading' : 'off');
   protected readonly drawer = signal<'hero' | 'log' | 'menu' | null>(null);
   protected readonly swipeHint = signal(readLocalFlag('umbra.swipe.seen') !== '1');
   protected readonly userInitial = computed(() => (this.account.user()?.name ?? '?').trim().charAt(0).toUpperCase());
@@ -473,11 +477,20 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
     this.showSignIn.set(true);
   }
 
-  protected async confirmSignIn(): Promise<void> {
+  /** Hueco del diálogo donde Google dibuja su botón oficial; se rellena cada vez que aparece. */
+  @ViewChild('gisSlot') protected set gisSlot(ref: ElementRef<HTMLDivElement> | undefined) {
+    if (!ref || !GOOGLE_CLIENT_ID) return;
+    this.gisState.set('loading');
+    renderGoogleButton(ref.nativeElement, GOOGLE_CLIENT_ID, (idToken) => this.zone.run(() => void this.confirmSignIn(idToken)))
+      .then(() => this.zone.run(() => this.gisState.set('ready')))
+      .catch(() => this.zone.run(() => this.gisState.set('failed')));
+  }
+
+  protected async confirmSignIn(idToken?: string): Promise<void> {
     const current = this.gameState();
     const currentSave: StoredGame | null = current ? { savedAt: this.lastSavedAt || Date.now(), state: current } : null;
     try {
-      await this.account.signIn(this.rememberMe());
+      await this.account.signIn(this.rememberMe(), idToken);
     } catch {
       return; // el mensaje de error se muestra en el diálogo
     }

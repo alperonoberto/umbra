@@ -91,12 +91,12 @@ export class AccountService {
     if (this.configured) void this.load().catch(() => undefined);
   }
 
-  async signIn(remember: boolean): Promise<CloudUser> {
+  async signIn(remember: boolean, idToken?: string): Promise<CloudUser> {
     this.working.set(true);
     this.error.set(null);
     try {
       const backend = this.backend ?? await this.load();
-      const user = await backend.signIn(remember);
+      const user = idToken ? await backend.signInWithGoogleToken(idToken, remember) : await backend.signIn(remember);
       this.clearHints();
       if (remember) writeLocalFlag(HINT_KEY, '1');
       else writeSessionFlag(HINT_KEY, '1');

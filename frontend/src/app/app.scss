@@ -212,6 +212,9 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; margin: 0 2px; b
 .google-button:hover:not(:disabled) { background: #f7f8f8; }
 .google-button:disabled { opacity: .7; cursor: wait; }
 .google-button svg { width: 18px; height: 18px; }
+.gis-wrap { margin-top: 14px; min-height: 44px; }
+.gis-wrap.busy { opacity: .5; pointer-events: none; }
+.gis-slot { width: 100%; min-height: 44px; display: flex; justify-content: center; color-scheme: light; }
 .cloud-error { margin: 12px 0 0; padding: 8px 10px; border-left: 2px solid #e0553f; background: #2a1613; color: #f3b6a6; font-size: 11px; line-height: 1.5; text-align: left; }
 .sync-line { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 14px 0 6px; color: #b9b9a6; font-size: 11px; }
 .creation-cloud { width: 100%; margin-top: 12px; padding: 8px; border: 1px dashed #4a5a55; background: transparent; color: #9aa190; font: 11px 'IBM Plex Mono', monospace; cursor: pointer; }
