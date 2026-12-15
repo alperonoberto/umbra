@@ -1,5 +1,7 @@
 # Umbra: La última vigilia
 
+![Umbra: La última vigilia. Un caballero, una maga y un bardo en una cripta isométrica, frente a esqueletos y un gran guardián de piedra.](docs/banner.png)
+
 RPG roguelite de fantasía oscura para un jugador, en pixel art isométrico. Baja por una mazmorra generada al azar, combate por turnos, sube de nivel, consigue botín e intenta superar tu récord. Está hecho con Angular y Phaser y funciona en el navegador.
 
 ## Requisitos
