@@ -49,14 +49,22 @@ import {
   loadSavedGame,
   mergeRecords,
   migrateLegacyStorage,
+  readLocalFlag,
   readSessionFlag,
   RunRecord,
   saveGame,
   saveRecord,
   StoredGame,
   TabGuard,
+  writeLocalFlag,
   writeSessionFlag
 } from './game-storage';
+
+const MOBILE_QUERY = '(max-width: 760px), (pointer: coarse) and (max-width: 1100px)';
+
+function isMobileViewport(): boolean {
+  try { return window.matchMedia(MOBILE_QUERY).matches; } catch { return false; }
+}
 import type { IsometricScene } from './isometric-scene';
 import { CLASS_SPRITE, OUTFIT_PALETTES, renderHero, renderSprite } from './pixel-art';
 import { sound } from './sound';
@@ -120,6 +128,10 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
   protected readonly otherTab = signal(false);
   protected readonly tabPaused = signal(false);
   protected readonly toast = signal<string | null>(null);
+  /** Interfaz táctil: pantallas estrechas o táctiles de tamaño móvil/tableta. */
+  protected readonly mobile = signal(isMobileViewport());
+  protected readonly drawer = signal<'hero' | 'log' | 'menu' | null>(null);
+  protected readonly swipeHint = signal(readLocalFlag('umbra.swipe.seen') !== '1');
   protected readonly userInitial = computed(() => (this.account.user()?.name ?? '?').trim().charAt(0).toUpperCase());
   protected readonly newRecord = signal(false);
   protected readonly muted = signal(sound.muted);
@@ -264,18 +276,69 @@ export class App implements OnInit, AfterViewInit, OnDestroy {
   private async initializeGame(): Promise<void> {
     if (!this.gameViewport) return;
     const [{ default: Phaser }, { IsometricScene }] = await Promise.all([import('phaser'), import('./isometric-scene')]);
+    const size = this.viewSize();
     this.game = new Phaser.Game({
       type: Phaser.CANVAS,
       parent: this.gameViewport.nativeElement,
-      width: 800,
-      height: 520,
+      width: size.w,
+      height: size.h,
       backgroundColor: '#090c0a',
       pixelArt: true,
       antialias: false,
       scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-      scene: [new IsometricScene({ onCell: (x, y) => this.zone.run(() => this.clickCell(x, y)) })]
+      input: { activePointers: 1 },
+      scene: [new IsometricScene({
+        onCell: (x, y) => this.zone.run(() => this.clickCell(x, y)),
+        onSwipe: (dx, dy) => this.zone.run(() => this.swipe(dx, dy))
+      })]
     });
     this.game.events.once(Phaser.Core.Events.READY, () => this.scene()?.sync(this.gameState() ?? undefined));
+  }
+
+  /**
+   * Tamaño lógico del tablero. En ordenador es apaisado; en el móvil se ajusta a la forma
+   * de la pantalla para aprovechar el alto, con unas 5 casillas de ancho en vertical.
+   */
+  private viewSize(): { w: number; h: number } {
+    if (!this.mobile() || !this.gameViewport) return { w: 800, h: 520 };
+    const el = this.gameViewport.nativeElement;
+    const cw = el.clientWidth || window.innerWidth;
+    const ch = el.clientHeight || window.innerHeight;
+    const w = cw > ch ? 760 : 520;
+    return { w, h: Math.round(Math.min(1300, Math.max(360, (w * ch) / cw))) };
+  }
+
+  @HostListener('window:resize')
+  @HostListener('window:orientationchange')
+  protected onResize(): void {
+    const mobile = isMobileViewport();
+    if (mobile !== this.mobile()) {
+      this.mobile.set(mobile);
+      if (!mobile) this.drawer.set(null);
+    }
+    // Espera a que el navegador recoloque la interfaz antes de medir el hueco del tablero.
+    requestAnimationFrame(() => {
+      const { w, h } = this.viewSize();
+      if (this.game && (this.game.scale.width !== w || this.game.scale.height !== h)) this.game.scale.setGameSize(w, h);
+      this.game?.scale.refresh();
+    });
+  }
+
+  // ------------------------------------------------------------ táctil
+
+  private swipe(dx: number, dy: number): void {
+    if (this.tabPaused() || this.saveConflict() || this.showSignIn() || this.showAccount() || this.drawer()) return;
+    if (this.swipeHint()) {
+      this.swipeHint.set(false);
+      writeLocalFlag('umbra.swipe.seen', '1');
+    }
+    this.walkTarget = null;
+    void this.runTurn((state) => interact(state, { x: state.player.position.x + dx, y: state.player.position.y + dy }, this.targetId()));
+  }
+
+  protected openDrawer(tab: 'hero' | 'log' | 'menu'): void {
+    sound.play('click');
+    this.drawer.set(this.drawer() === tab ? null : tab);
   }
 
   // ------------------------------------------------------------ teclado

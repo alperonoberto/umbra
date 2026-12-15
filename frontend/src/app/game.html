@@ -1,4 +1,4 @@
-<div class="app-shell" [class.low-health]="lowHealth()">
+<div class="app-shell" [class.low-health]="lowHealth()" [class.mobile]="mobile()">
   <header class="topbar">
     <a class="brand" href="./" aria-label="Umbra, inicio">
       <span class="brand-sigil">U</span>
@@ -22,6 +22,23 @@
       <button class="icon-button" type="button" title="Crear otro personaje" aria-label="Crear otro personaje" (click)="requestNewCharacter()">+</button>
     </div>
   </header>
+
+  @if (mobile() && player(); as hero) {
+    <header class="m-hud">
+      <button class="m-icon" type="button" aria-label="Menú" (click)="openDrawer('menu')">☰</button>
+      <div class="m-depth" [class.boss]="isBossFloor()"><span>PROF.</span><b>{{ floor() }}</b></div>
+      <div class="m-bars">
+        <div class="m-hp" [class.danger]="lowHealth()" [attr.aria-label]="'Salud ' + hero.hp + ' de ' + hero.maxHp">
+          <span [style.width.%]="playerHealth()"></span><b>{{ hero.hp }} / {{ hero.maxHp }}</b>
+        </div>
+        <div class="m-mana" [attr.aria-label]="'Energía ' + hero.mana + ' de ' + hero.maxMana">
+          @for (pip of manaPips(); track pip) { <i [class.filled]="pip <= hero.mana"></i> }
+        </div>
+      </div>
+      <div class="m-res"><span class="gold">◈ {{ hero.gold }}</span><span class="lvl">NV {{ hero.level }}</span></div>
+      <button class="m-portrait" type="button" aria-label="Ver héroe y equipo" (click)="openDrawer('hero')"><img [src]="heroSprite()" alt=""></button>
+    </header>
+  }
 
   <main class="game-layout">
     <aside class="left-rail">
@@ -184,16 +201,115 @@
     </aside>
   </main>
 
+  @if (mobile() && player() && status() === 'active'; as active) {
+    <nav class="m-actions" aria-label="Acciones">
+      @if (focusEnemy(); as foe) {
+        <button class="m-target" type="button" [class.boss]="foe.kind === 'guardian' || foe.kind === 'reina' || foe.kind === 'rey'" (click)="cycleTarget()" [attr.aria-label]="'Objetivo: ' + foe.name + '. Tocar para cambiar'">
+          <img [src]="focusSprite()" alt="">
+          <span class="m-target-copy"><b>{{ foe.name }}</b><small>{{ focusInRange() ? 'A tu alcance' : 'Fuera de alcance' }}{{ visibleEnemies().length > 1 ? ' · toca para cambiar' : '' }}</small></span>
+          <span class="m-target-hp"><i [style.width.%]="enemyHealth()"></i></span>
+        </button>
+      } @else if (swipeHint()) {
+        <p class="m-hint">Desliza el dedo para moverte (mantén para seguir andando) · toca una casilla para ir o un enemigo para atacar</p>
+      } @else {
+        <p class="m-log">{{ gameLog()[0]?.text }}</p>
+      }
+      <div class="m-buttons">
+        <button type="button" class="m-btn attack" (click)="doAttack()" [disabled]="!canAttack()"><b>⚔</b><span>Atacar</span></button>
+        <button type="button" class="m-btn ability" (click)="doAbility()" [disabled]="!canAttack() || (player()?.mana ?? 0) < abilityCost()"><b>✦</b><span>{{ abilityCost() }} EN</span></button>
+        <button type="button" class="m-btn potion" (click)="doPotion()" [disabled]="busy() || (player()?.potions ?? 0) < 1 || (player()?.hp ?? 0) >= (player()?.maxHp ?? 0)"><b>♥</b><span>×{{ player()?.potions }}</span></button>
+        <button type="button" class="m-btn" (click)="doWait()" [disabled]="busy()"><b>⏳</b><span>Esperar</span></button>
+        <button type="button" class="m-btn log" (click)="openDrawer('log')"><b>☰</b><span>Crónica</span></button>
+      </div>
+    </nav>
+  }
+
+  @if (mobile() && drawer(); as tab) {
+    <div class="m-sheet-backdrop" (click)="drawer.set(null)">
+      <section class="m-sheet" role="dialog" aria-label="Panel del juego" (click)="$event.stopPropagation()">
+        <div class="m-grip"></div>
+        <div class="m-tabs" role="tablist">
+          <button type="button" role="tab" [class.selected]="tab === 'hero'" (click)="drawer.set('hero')">Héroe</button>
+          <button type="button" role="tab" [class.selected]="tab === 'log'" (click)="drawer.set('log')">Crónica</button>
+          <button type="button" role="tab" [class.selected]="tab === 'menu'" (click)="drawer.set('menu')">Menú</button>
+          <button type="button" class="m-close" aria-label="Cerrar" (click)="drawer.set(null)">×</button>
+        </div>
+        @if (tab === 'hero' && player(); as hero) {
+          <div class="m-hero">
+            <img [src]="heroSprite()" alt="">
+            <div><h3>{{ hero.name }}</h3><p>{{ classInfo[hero.class].name }} · nivel {{ hero.level }}</p>
+              <div class="level-line"><span>EXPERIENCIA</span><span>{{ hero.xp }} / {{ xpNeeded() }}</span></div>
+              <div class="xp-track"><span [style.width.%]="xpPercent()"></span></div></div>
+          </div>
+          <dl class="hero-stats">
+            <div><dt>ATAQUE</dt><dd>{{ hero.attack }}</dd></div>
+            <div><dt>ARMADURA</dt><dd>{{ hero.armor }}</dd></div>
+            <div><dt>CRÍTICO</dt><dd>{{ percentOf(hero.crit) }}</dd></div>
+            <div><dt>ESQUIVA</dt><dd>{{ percentOf(hero.dodge) }}</dd></div>
+            <div><dt>ORO</dt><dd class="gold-value">◈ {{ hero.gold }}</dd></div>
+            <div><dt>PÓCIMAS</dt><dd class="potion-value">{{ hero.potions }}</dd></div>
+          </dl>
+          <p class="m-ability"><b>{{ classInfo[hero.class].ability }}:</b> {{ classInfo[hero.class].abilityText }}</p>
+          <div class="panel-heading"><span>EQUIPO</span></div>
+          <div class="equipment-list">
+            @for (slot of slots; track slot) {
+              @if (equipped(slot); as item) {
+                <div class="equipment-item" [attr.data-rarity]="item.rarity"><i>{{ slot === 'weapon' ? '†' : slot === 'armor' ? '▣' : '◇' }}</i><span><b>{{ item.name }}</b><small>{{ describe(item) }}</small></span></div>
+              } @else {
+                <div class="equipment-item empty-slot"><i>·</i><span><b>{{ slotLabel[slot] }}</b><small>Vacío</small></span></div>
+              }
+            }
+          </div>
+          @if (uniquePerks().length) {
+            <div class="panel-heading m-gap"><span>BENDICIONES</span></div>
+            <ul class="m-perks">
+              @for (perk of uniquePerks(); track perk) { <li><i>{{ perkInfo[perk].icon }}</i><span><b>{{ perkInfo[perk].name }}{{ perkCount(perk) > 1 ? ' ×' + perkCount(perk) : '' }}</b><small>{{ perkInfo[perk].description }}</small></span></li> }
+            </ul>
+          }
+        }
+        @if (tab === 'log') {
+          <div class="log-lines m-log-lines">
+            @for (entry of gameLog(); track $index) { <p [attr.data-tone]="entry.tone"><span class="log-arrow">›</span> {{ entry.text }}</p> }
+          </div>
+        }
+        @if (tab === 'menu') {
+          <div class="m-menu">
+            @if (account.configured) {
+              @if (account.user(); as user) {
+                <button type="button" class="m-menu-item" (click)="drawer.set(null); showAccount.set(true)"><span class="account-avatar">{{ userInitial() }}</span><span><b>{{ user.name }}</b><small>{{ syncLabel() }}</small></span></button>
+              } @else {
+                <button type="button" class="m-menu-item" (click)="drawer.set(null); openSignIn()"><span class="m-menu-icon">☁</span><span><b>Guardar en la nube</b><small>Entra con Google para jugar en varios dispositivos</small></span></button>
+              }
+            }
+            <button type="button" class="m-menu-item" (click)="toggleMusic()"><span class="m-menu-icon">♫</span><span><b>Música</b><small>{{ musicOn() ? 'Activada' : 'Desactivada' }}</small></span></button>
+            <button type="button" class="m-menu-item" (click)="toggleMute()"><span class="m-menu-icon">♪</span><span><b>Efectos de sonido</b><small>{{ muted() ? 'Desactivados' : 'Activados' }}</small></span></button>
+            <button type="button" class="m-menu-item" (click)="drawer.set(null); showHelp.set(true)"><span class="m-menu-icon">?</span><span><b>Cómo se juega</b><small>Gestos y reglas</small></span></button>
+            <button type="button" class="m-menu-item" (click)="drawer.set(null); requestNewCharacter()"><span class="m-menu-icon">+</span><span><b>Nuevo personaje</b><small>Abandona la partida actual</small></span></button>
+            <p class="m-record">Récord: profundidad {{ record().bestFloor }} · {{ record().bestScore }} pts · {{ record().runs }} partidas</p>
+          </div>
+        }
+      </section>
+    </div>
+  }
+
   @if (showHelp()) {
     <div class="modal-overlay" (click)="showHelp.set(false)">
       <section class="modal-panel help-panel" (click)="$event.stopPropagation()">
         <div class="eyebrow">CÓMO SE JUEGA</div>
         <h2>Baja todo lo que puedas</h2>
         <ul class="help-list">
-          <li><kbd>Clic</kbd> en una casilla para caminar hasta ella; en un enemigo para atacarlo.</li>
-          <li><kbd>W A S D</kbd> o flechas: un paso. Choca contra barriles, cofres y puertas para usarlos.</li>
-          <li><kbd>1</kbd> atacar · <kbd>2</kbd> habilidad · <kbd>3</kbd> poción · <kbd>Espacio</kbd> esperar · <kbd>Tab</kbd> cambiar objetivo.</li>
-          <li><kbd>E</kbd> sobre la escalera para descender. Cada 5 pisos aguarda un jefe; cada 3, un mercader.</li>
+          @if (mobile()) {
+            <li><b>Desliza</b> el dedo sobre el tablero para dar un paso en esa dirección. Si lo mantienes, sigues andando.</li>
+            <li><b>Toca</b> una casilla para caminar hasta ella, o un enemigo para atacarlo.</li>
+            <li>Los botones de abajo atacan, usan tu habilidad, beben una poción o pasan el turno. Toca el enemigo de la barra para cambiar de objetivo.</li>
+            <li>Tu retrato, arriba a la derecha, muestra estadísticas y equipo; ☰ abre el menú.</li>
+            <li>Sobre la escalera aparece el botón <b>Descender</b>. Cada 5 pisos aguarda un jefe; cada 3, un mercader.</li>
+          } @else {
+            <li><kbd>Clic</kbd> en una casilla para caminar hasta ella; en un enemigo para atacarlo.</li>
+            <li><kbd>W A S D</kbd> o flechas: un paso. Choca contra barriles, cofres y puertas para usarlos.</li>
+            <li><kbd>1</kbd> atacar · <kbd>2</kbd> habilidad · <kbd>3</kbd> poción · <kbd>Espacio</kbd> esperar · <kbd>Tab</kbd> cambiar objetivo.</li>
+            <li><kbd>E</kbd> sobre la escalera para descender. Cada 5 pisos aguarda un jefe; cada 3, un mercader.</li>
+          }
           <li>Las <b>casillas que parpadean</b> en rojo, violeta, blanco o verde van a recibir un ataque en área el turno siguiente: sal de ellas con un paso.</li>
           <li>Esperar solo deja pasar el turno: no cura. La salud se recupera con pociones, bendiciones y al bajar de piso.</li>
           <li>Al subir de nivel eliges una bendición entre tres. Si mueres, la partida termina: intenta batir tu récord.</li>

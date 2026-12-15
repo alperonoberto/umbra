@@ -74,6 +74,25 @@ interface UnitView {
 
 export interface SceneCallbacks {
   onCell: (x: number, y: number) => void;
+  /** Deslizar el dedo (o arrastrar el ratón): un paso en esa dirección de la cuadrícula. */
+  onSwipe?: (dx: number, dy: number) => void;
+}
+
+/** Distancia mínima (en píxeles del juego) para que un gesto cuente como deslizamiento. */
+const SWIPE_THRESHOLD = 26;
+/** Al mantener el dedo tras deslizar, se sigue caminando en esa dirección. */
+const SWIPE_REPEAT_DELAY = 380;
+const SWIPE_REPEAT_EVERY = 230;
+
+/**
+ * En la vista isométrica, cada dirección de la cuadrícula se ve en diagonal:
+ * abajo-derecha = x+1, abajo-izquierda = y+1, arriba-izquierda = x-1, arriba-derecha = y-1.
+ */
+export function swipeToGrid(dx: number, dy: number): { x: number; y: number } {
+  if (dx >= 0 && dy >= 0) return { x: 1, y: 0 };
+  if (dx < 0 && dy >= 0) return { x: 0, y: 1 };
+  if (dx < 0 && dy < 0) return { x: -1, y: 0 };
+  return { x: 0, y: -1 };
 }
 
 export class IsometricScene extends Phaser.Scene {
@@ -96,6 +115,9 @@ export class IsometricScene extends Phaser.Scene {
   private heroKey = '';
   private targetId: number | null = null;
   private busy = false;
+  private press: { x: number; y: number; cell: Position | null; swiped: boolean } | null = null;
+  private repeat?: Phaser.Time.TimerEvent;
+  private vignette?: Phaser.GameObjects.Image;
 
   constructor(private readonly callbacks: SceneCallbacks) {
     super({ key: 'IsometricScene' });
@@ -110,23 +132,31 @@ export class IsometricScene extends Phaser.Scene {
     this.targetMarker = this.add.image(0, 0, 'hl-target').setOrigin(0.5, 1).setDepth(-49999).setVisible(false);
     this.tweens.add({ targets: this.targetMarker, alpha: 0.35, duration: 520, yoyo: true, repeat: -1 });
 
-    const vignette = this.textures.createCanvas('vignette', 800, 520);
-    if (vignette) {
-      const ctx = vignette.getContext();
-      const gradient = ctx.createRadialGradient(400, 250, 140, 400, 260, 520);
-      gradient.addColorStop(0, 'rgba(0,0,0,0)');
-      gradient.addColorStop(1, 'rgba(3,5,4,0.92)');
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, 800, 520);
-      vignette.refresh();
-      this.add.image(0, 0, 'vignette').setOrigin(0).setScrollFactor(0).setDepth(900000);
-    }
+    this.drawVignette();
+    this.scale.on(Phaser.Scale.Events.RESIZE, () => this.drawVignette());
 
+    // Toque = caminar/atacar en esa casilla. Deslizar = un paso; si se mantiene el dedo, sigue andando.
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      const cell = this.pointerToCell(pointer.worldX, pointer.worldY);
-      if (cell) this.callbacks.onCell(cell.x, cell.y);
+      this.press = { x: pointer.x, y: pointer.y, cell: this.pointerToCell(pointer.worldX, pointer.worldY), swiped: false };
     });
+    this.input.on('pointerup', () => this.endPress(true));
+    this.input.on('gameout', () => this.endPress(false));
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      const press = this.press;
+      if (press && pointer.isDown && !press.swiped && this.callbacks.onSwipe) {
+        const dx = pointer.x - press.x, dy = pointer.y - press.y;
+        if (Math.hypot(dx, dy) >= SWIPE_THRESHOLD) {
+          press.swiped = true;
+          const dir = swipeToGrid(dx, dy);
+          this.callbacks.onSwipe(dir.x, dir.y);
+          this.repeat = this.time.delayedCall(SWIPE_REPEAT_DELAY, () => {
+            if (this.press !== press) return;
+            this.repeat = this.time.addEvent({ delay: SWIPE_REPEAT_EVERY, loop: true, callback: () => this.callbacks.onSwipe?.(dir.x, dir.y) });
+            this.callbacks.onSwipe?.(dir.x, dir.y);
+          });
+        }
+      }
+      if (pointer.wasTouch) return; // en pantallas táctiles no hay cursor que resaltar
       const cell = this.pointerToCell(pointer.worldX, pointer.worldY);
       if (!cell || !this.state || tileAt(this.state, cell.x, cell.y) !== '.' || !isDiscovered(this.state, cell)) {
         this.hover?.setVisible(false);
@@ -138,6 +168,32 @@ export class IsometricScene extends Phaser.Scene {
     this.input.on('gameout', () => this.hover?.setVisible(false));
 
     if (this.state) this.sync(this.state);
+  }
+
+  private endPress(tap: boolean): void {
+    const press = this.press;
+    this.press = null;
+    this.repeat?.remove();
+    this.repeat = undefined;
+    if (tap && press && !press.swiped && press.cell) this.callbacks.onCell(press.cell.x, press.cell.y);
+  }
+
+  /** Oscurece los bordes de la vista; se redibuja si cambia el tamaño (por ejemplo, al girar el móvil). */
+  private drawVignette(): void {
+    const w = this.scale.width, h = this.scale.height;
+    if (this.textures.exists('vignette')) this.textures.remove('vignette');
+    const texture = this.textures.createCanvas('vignette', w, h);
+    if (!texture) return;
+    const ctx = texture.getContext();
+    const r = Math.max(w, h);
+    const gradient = ctx.createRadialGradient(w / 2, h / 2, r * 0.18, w / 2, h / 2, r * 0.68);
+    gradient.addColorStop(0, 'rgba(0,0,0,0)');
+    gradient.addColorStop(1, 'rgba(3,5,4,0.92)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, w, h);
+    texture.refresh();
+    this.vignette?.destroy();
+    this.vignette = this.add.image(0, 0, 'vignette').setOrigin(0).setScrollFactor(0).setDepth(900000);
   }
 
   private createTextures(): void {
@@ -811,6 +867,7 @@ export class IsometricScene extends Phaser.Scene {
       const push = isPlayer ? -5 : 5;
       this.tweens.add({ targets: view.container, x: origin.x + push, duration: 50, yoyo: true, onComplete: () => view.container.setX(origin.x) });
     }
+    if (isPlayer) vibrate(event.crit ? [40, 30, 60] : 35);
     if (event.blocked) {
       sound.play('block');
       this.floatText(event.at, `BLOQUEO -${event.amount}`, '#cfd8dc', 13);
@@ -920,3 +977,7 @@ function cellHash(x: number, y: number, seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+/** Vibración corta en móviles que la admiten (Android); en el resto no hace nada. */
+function vibrate(pattern: number | number[]): void {
+  try { navigator.vibrate?.(pattern); } catch { /* sin vibración */ }
+}

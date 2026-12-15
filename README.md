@@ -29,6 +29,8 @@ Después abre en el navegador la dirección que aparece en la terminal.
 - Las casillas que parpadean recibirán un ataque en el turno siguiente: apártate.
 - Si mueres, la partida termina. Pulsa **?** dentro del juego para ver la ayuda.
 
+**En el móvil:** desliza el dedo sobre el tablero para moverte (si lo mantienes, sigues andando) y toca una casilla o un enemigo para ir o atacar. Los botones de abajo sirven para atacar, usar la habilidad, beber pociones y esperar. Para instalar el juego como una app, usa la opción **Añadir a pantalla de inicio** del navegador.
+
 ## Guardar la partida
 
 - La partida se guarda sola en el navegador. Puedes cerrar la pestaña y continuar más tarde en el mismo navegador.

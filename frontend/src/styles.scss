@@ -6,3 +6,6 @@ body { -webkit-font-smoothing: antialiased; }
 button, input { font: inherit; }
 button:focus-visible, input:focus-visible { outline: 2px solid #d5b66f; outline-offset: 2px; }
 ::selection { background: #746342; color: #fff4d8; }
+
+// En pantallas táctiles, evita el rebote y el «tirar para recargar» mientras se juega.
+@media (pointer: coarse) { html, body { overscroll-behavior: none; } }
